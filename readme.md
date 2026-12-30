@@ -16,8 +16,8 @@ Prerequisites: you must have [NodeJS](https://nodejs.org/ens) installed
 
 ## FTC Dashboard and Panels
 
-If [FTC Dashboard](https://github.com/acmerobotics/ftc-dashboard) or [Panels](https://github.com/ftcontrol/ftcontrol-panels) is installed on the robot, the buttons in the menu open its page in a separate window.
-These pages do not see gamepads, so only the driver station sends them. They can still start and stop OpModes.
+If [FTC Dashboard](https://github.com/acmerobotics/ftc-dashboard) or [Panels](https://github.com/ftcontrol/ftcontrol-panels) is installed on the robot, the buttons in the menu open its page in the default browser.
+These pages can send gamepads and start and stop OpModes too. Do not bind a gamepad there while the driver station sends one.
 
 ## Keyboard controller
 

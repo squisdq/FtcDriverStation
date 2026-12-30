@@ -1,10 +1,9 @@
 import { createSocket } from 'dgram';
 import type { RemoteInfo } from 'dgram';
 
-import { app, ipcMain, BrowserWindow } from 'electron';
+import { app, ipcMain, shell, BrowserWindow } from 'electron';
 import { join } from 'path';
 import { HidrawRumble } from './main/hidraw';
-import { closeDebugWindows } from './main/debugWindow';
 
 const ROBOCOL_PORT = 20884;
 let socket = createSocket('udp4').bind(ROBOCOL_PORT);
@@ -29,6 +28,24 @@ ipcMain.handle('rumble', (_, vendor: string, product: string, large: number, sma
     return hidrawRumble.rumble(String(vendor), String(product), Number(large) || 0, Number(small) || 0);
 });
 
+// Pages served by the robot
+const debugTools = {
+    dashboard: (ip: string) => `http://${ip}:8080/dash/`,
+    panels: (ip: string) => `http://${ip}:8001/`,
+};
+
+// Returns false when the robot does not serve the tool
+ipcMain.handle('openDebugTool', async (_, ip: string, tool: keyof typeof debugTools) => {
+    let page = debugTools[tool](ip);
+
+    let response = await fetch(page, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+    response?.body?.cancel();
+    if (!response?.ok) return false;
+
+    await shell.openExternal(page);
+    return true;
+});
+
 let window: BrowserWindow;
 
 app.setName('FTC Driver Station Desktop [by #13906]');
@@ -46,8 +63,6 @@ function init() {
 
     // window.setMenu(null);
     window.loadFile('assets/index.html');
-
-    window.on('closed', closeDebugWindows);
 
     let closing = false;
     window.on('close', event => {
