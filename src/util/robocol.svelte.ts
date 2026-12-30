@@ -155,6 +155,7 @@ export const TELEMETRY_NUMBER_LINE_REGEX = /^(.*) : 0*(-?[0-9]+(?:\.[0-9]+)?)$/g
 const BATTERY_LEVEL_KEY = '$Robot$Battery$Level$';
 const NO_VOLTAGE_SENSOR_KEY = '$no$voltage$sensor$';
 const ASSUME_DISCONNECT_TIMER = 2000;
+const STOP_ATTEMPTS = 50; // about 5 s, longer than ASSUME_DISCONNECT_TIMER
 
 let tick = 0;
 const handled: string[] = []; // the robot repeats a command when our ack is lost
@@ -256,7 +257,7 @@ export function loop() {
     if (!connection.active || Date.now() - connection.lastHeartbeat > ASSUME_DISCONNECT_TIMER && !!connection.remote) {
         if (connection.remote) rumble.stopAll();
         connection.remote = null;
-        clearCommands(command => !isStop(command));
+        clearOpModeCommands();
         connection.seqNum = 0;
 
         robot.state = RobotState.Unknown;
@@ -334,19 +335,23 @@ function isStop(command: Command) {
     return command.name === Commands.InitOpMode && command.extra === DEFAULT_OP_MODE_NAME;
 }
 
-function clearCommands(match: (command: Command) => boolean) {
+// Drops a queued Init or Run, otherwise its retry would start the OpMode after Stop or a reconnect
+function clearOpModeCommands() {
     for (let command of [...connection.commandQueue.keys()]) {
-        if (match(command)) connection.commandQueue.delete(command);
+        if ((command.name === Commands.InitOpMode || command.name === Commands.RunOpMode) && !isStop(command)) connection.commandQueue.delete(command);
     }
 }
 
-// Repeated until acked and the robot reports the stop OpMode: the SDK acks a command before processing it.
-// A queued Init or Run is dropped, otherwise its retry would start the OpMode again.
+// Repeated until acked and the robot reports the stop OpMode (the SDK acks a command before processing it),
+// or for STOP_ATTEMPTS. Pressing Stop again restarts the attempts.
 export function stopOpMode() {
     robotControl.timer.start = null;
 
-    clearCommands(command => !isStop(command) && (command.name === Commands.InitOpMode || command.name === Commands.RunOpMode));
-    if (![...connection.commandQueue.keys()].some(isStop)) queueCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
+    clearOpModeCommands();
+
+    let stop = [...connection.commandQueue.keys()].find(isStop);
+    if (stop) connection.commandQueue.set(stop, [0, 0]);
+    else queueCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
 }
 
 async function stopBeforeLeaving() {
@@ -371,7 +376,7 @@ function processQueuedCommands() {
         window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
         connection.commandQueue.set(command, [++attempts, Date.now()]);
 
-        if (attempts > 10 && !isStop(command)) connection.commandQueue.delete(command);
+        if (attempts > (isStop(command) ? STOP_ATTEMPTS : 10)) connection.commandQueue.delete(command);
     }
 }
 
